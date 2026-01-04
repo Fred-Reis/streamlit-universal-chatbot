@@ -5,12 +5,13 @@ import tempfile
 
 import streamlit as st
 from decouple import config
-
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_chroma import Chroma
+from langchain_classic.chains.combine_documents import create_stuff_documents_chain
+from langchain_classic.chains.retrieval import create_retrieval_chain
 from langchain_community.document_loaders import PyPDFLoader
-from langchain_openai import OpenAIEmbeddings
-
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 os.environ["OPENAI_API_KEY"] = config("API_KEY")
 PERSIST_DIRECTORY = "db"
@@ -87,6 +88,52 @@ def add_to_vector_store(
     return current_vector_store
 
 
+def ask_question(
+    model,
+    query,
+    inner_vector_store,
+):
+    """
+    Ask a question to the model using the given context.
+
+    :param model: The model to use for asking the question
+    :param query: The question to ask
+    :param inner_vector_store: The vector store to use for retrieving context
+    :return: The response to the question
+    """
+
+    llm = ChatOpenAI(model=model)
+    retriever = inner_vector_store.as_retriever()
+
+    system_prompt = """'
+    Use o contexto para responder as perguntas.
+    Se não encontrar uma resposta no contexto,
+    explique que não há informações disponíveis.
+    Responda em formato de markdown e com visualizações
+    elaboradas e interativas.
+    Contexto: {context}
+    """
+    messages = [("system", system_prompt)]
+    for session_message in st.session_state.messages:
+        messages.append((session_message.get("role"), session_message.get("content")))
+    messages.append(("human", "{input}"))
+
+    prompt = ChatPromptTemplate.from_messages(messages)
+
+    question_answer_chain = create_stuff_documents_chain(
+        llm=llm,
+        prompt=prompt,
+    )
+    chain = create_retrieval_chain(
+        retriever=retriever,
+        combine_docs_chain=question_answer_chain,
+    )
+
+    answer = chain.invoke({"input": query})
+
+    return answer.get("answer")
+
+
 vector_store = load_existing_vector_store()
 
 
@@ -136,3 +183,13 @@ if vector_store and question:
 
     st.chat_message("user").write(question)
     st.session_state.messages.append({"role": "user", "content": question})
+
+    with st.spinner("Searching answer..."):
+        response = ask_question(
+            model=selected_model,
+            query=question,
+            inner_vector_store=vector_store,
+        )
+
+        st.chat_message("ai").write(response)
+        st.session_state.messages.append({"role": "ai", "content": response})
