@@ -125,6 +125,14 @@ with st.sidebar:
         options=model_options,
     )
 
+if "messages" not in st.session_state:
+    st.session_state["messages"] = []
+
 question = st.chat_input("How can I help you?")
 
-st.chat_message("user").write(question)
+if vector_store and question:
+    for message in st.session_state.messages:
+        st.chat_message(message.get("role")).write(message.get("content"))
+
+    st.chat_message("user").write(question)
+    st.session_state.messages.append({"role": "user", "content": question})
