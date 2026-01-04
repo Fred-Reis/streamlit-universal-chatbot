@@ -77,7 +77,8 @@ def add_to_vector_store(
     :param vector_store: The vector store to add the chunks to, or None to create a new one
     """
     if current_vector_store:
-        return current_vector_store.add_documents(chunks_to_add)
+        current_vector_store.add_documents(chunks_to_add)
+        return current_vector_store
 
     current_vector_store = Chroma.from_documents(
         documents=chunks_to_add,
